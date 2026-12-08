@@ -1031,17 +1031,30 @@ namespace BedrockLauncher.Handlers
 
             public async Task<bool> ConfirmReplaceAsync(GdkLaunchRequest request, GdkInstallEvaluation evaluation)
             {
-                string reason = evaluation.Status == GdkInstallStatus.WrongArchitecture
-                    ? "is installed for a different architecture"
-                    : "is a newer version (for example installed by a Microsoft Store update)";
+                string reason;
+                string explanation;
+
+                if (evaluation.Status == GdkInstallStatus.OlderInstalled)
+                {
+                    // Only asked after Windows failed to update the installed package in place (a file is missing).
+                    reason = "is installed, and Windows could not update it to that package because a file of the package is missing";
+                    explanation = "A clean install does not depend on the installed package, so the installed package has to be removed first.";
+                }
+                else
+                {
+                    reason = evaluation.Status == GdkInstallStatus.WrongArchitecture
+                        ? "is installed for a different architecture"
+                        : "is a newer version (for example installed by a Microsoft Store update)";
+                    explanation = "Windows keeps one Minecraft package installed at a time and does not install an older version " +
+                        "over a newer one, so the installed package has to be removed first.";
+                }
 
                 var answer =
                     await DialogPrompt.ShowDialog_YesNo(
                         "Switch Minecraft version", //TODO: Localize String
                         $"Minecraft {request.MinecraftVersion} requires {request.RequiredPackage.FullName}, but " +
-                        $"{evaluation.Installed.FullName} {reason}. Windows keeps one Minecraft package installed at a " +
-                        "time and does not install an older version over a newer one, so the installed package has to " +
-                        "be removed first. Your worlds and settings are kept. Continue?");
+                        $"{evaluation.Installed.FullName} {reason}. {explanation} " +
+                        "Your worlds and settings are kept. Continue?");
 
                 return answer == System.Windows.Forms.DialogResult.Yes;
             }

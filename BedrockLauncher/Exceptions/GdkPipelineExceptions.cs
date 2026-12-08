@@ -49,8 +49,22 @@ namespace BedrockLauncher.Exceptions
     /// <summary>Windows (the package deployment service) refused to install the downloaded GDK package.</summary>
     public class GdkDeploymentRejectedException : PackageManagerException
     {
+        /// <summary>ERROR_INSTALL_REGISTRATION_FAILURE (winerror.h): the package could not be registered.</summary>
+        internal const int ErrorInstallRegistrationFailure = unchecked((int)0x80073CF6);
+
         /// <summary>HRESULT reported by Windows, or 0 when Windows reported none.</summary>
         public int DeploymentHResult { get; }
+
+        /// <summary>
+        /// True when Windows could not register the package because a file its manifest names is not there:
+        /// HRESULT 0x80073CF6 with "error 0x80070002" (ERROR_FILE_NOT_FOUND) in the deployment text, e.g.
+        /// "AppxManifest.xml(51,27): error 0x80070002: ... the splash screen image MCSplashScreen.png could not be found".
+        /// Decided by the numbers only: Windows localizes the rest of the text.
+        /// </summary>
+        public bool IsMissingPackageFile =>
+            DeploymentHResult == ErrorInstallRegistrationFailure &&
+            Message != null &&
+            Message.IndexOf("0x80070002", StringComparison.OrdinalIgnoreCase) >= 0;
 
         public GdkDeploymentRejectedException(string message, int deploymentHResult, Exception innerException)
             : base(message, innerException)
