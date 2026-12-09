@@ -17,6 +17,9 @@ namespace BedrockLauncher.UI.Pages.Common
         public DialogResult DialogResult { get; set; } = DialogResult.None;
         public bool isOptionalChecked { get; set; }
 
+        private readonly TaskCompletionSource<DialogResult> completionSource =
+    new(TaskCreationOptions.RunContinuationsAsynchronously);
+
         public static async Task<Tuple<DialogResult, bool>> ShowDialog_YesNo_Optional(string title, string content, string optionalContent, bool optionalState, params object[] args)
         {
 
@@ -33,7 +36,10 @@ namespace BedrockLauncher.UI.Pages.Common
 
             Handler.SetDialogFrame(prompt);
 
-            return await Task.Run(prompt.DialogWaitWithOptional);
+            var result = await prompt.completionSource.Task;
+
+            return new Tuple<DialogResult, bool>(
+                result, prompt.isOptionalChecked);
         }
 
         public static async Task<DialogResult> ShowDialog_YesNo(string title, string content, params object[] args)
@@ -46,7 +52,7 @@ namespace BedrockLauncher.UI.Pages.Common
 
             Handler.SetDialogFrame(prompt);
 
-            return await Task.Run(prompt.DialogWait);
+            return await prompt.completionSource.Task;
         }
 
         public static async Task<DialogResult> ShowDialog_YesNoCancel(string title, string content)
@@ -60,17 +66,7 @@ namespace BedrockLauncher.UI.Pages.Common
 
             Handler.SetDialogFrame(prompt);
 
-            return await Task.Run(prompt.DialogWait);
-        }
-        private DialogResult DialogWait()
-        {
-            while (DialogResult == DialogResult.None) { }
-            return DialogResult;
-        }
-        private Tuple<DialogResult, bool> DialogWaitWithOptional()
-        {
-            while (DialogResult == DialogResult.None) { }
-            return new Tuple<DialogResult, bool>(DialogResult, isOptionalChecked);
+            return await prompt.completionSource.Task;
         }
 
         public static IDialogHander Handler { get; private set; }
@@ -88,18 +84,21 @@ namespace BedrockLauncher.UI.Pages.Common
         {
             DialogResult = DialogResult.Yes;
             Handler.SetDialogFrame(null);
+            completionSource.TrySetResult(DialogResult);
         }
 
         private void NoButton_Click(object sender, RoutedEventArgs e)
         {
             DialogResult = DialogResult.No;
             Handler.SetDialogFrame(null);
+            completionSource.TrySetResult(DialogResult);
         }
 
         private void CancelButton_Click(object sender, RoutedEventArgs e)
         {
             DialogResult = DialogResult.Cancel;
             Handler.SetDialogFrame(null);
+            completionSource.TrySetResult(DialogResult);
         }
 
         private void DialogOptionalCheckbox_Checked(object sender, RoutedEventArgs e) => isOptionalChecked = (sender as System.Windows.Controls.CheckBox).IsChecked.Value;
