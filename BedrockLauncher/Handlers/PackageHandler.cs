@@ -972,24 +972,107 @@ namespace BedrockLauncher.Handlers
 
             try
             {
-                // Size the preview buffer with 64-bit math: GDK packages are multi-gigabyte, so an int cast of the
-                // file length overflows to a negative value and new byte[] throws "Arithmetic operation resulted in an overflow".
-                long fileLength = new FileInfo(path).Length;
-                int bufferSize = (int)Math.Min(1024L, fileLength);
-                byte[] buffer = new byte[bufferSize];
+                const int PreviewSize = 1024;
+                const long SmallFileThreshold = 64L * 1024L;
+
+                long fileLength;
+                byte[] buffer;
+                int bytesRead = 0;
+
                 using (FileStream stream = File.OpenRead(path))
-                    stream.Read(buffer, 0, buffer.Length);
+                {
+                    fileLength = stream.Length;
 
-                int start = 0;
-                while (start < buffer.Length && (buffer[start] == 0xEF || buffer[start] == 0xBB || buffer[start] == 0xBF || char.IsWhiteSpace((char)buffer[start])))
-                    start++;
+                    if (fileLength == 0)
+                    {
+                        problem = "the downloaded file is empty";
+                        return true;
+                    }
 
-                string preview = System.Text.Encoding.UTF8.GetString(buffer, start, buffer.Length - start).TrimStart();
+                    // Use 64-bit math to avoid overflow with large GDK packages.
+                    int bufferSize = (int)Math.Min((long)PreviewSize, fileLength);
+                    buffer = new byte[bufferSize];
+
+                    // Ensure the entire preview buffer is read.
+                    while (bytesRead < buffer.Length)
+                    {
+                        int read = stream.Read(
+                            buffer,
+                            bytesRead,
+                            buffer.Length - bytesRead);
+
+                        if (read == 0)
+                            break;
+
+                        bytesRead += read;
+                    }
+                }
+
+                if (bytesRead == 0)
+                {
+                    problem = "the downloaded file could not be read";
+                    return true;
+                }
+
+                string preview;
+
+                try
+                {
+                    // Strict UTF-8 decoding: invalid byte sequences indicate
+                    // binary data rather than a normal UTF-8 web response.
+                    var encoding = new System.Text.UTF8Encoding(
+                        encoderShouldEmitUTF8Identifier: false,
+                        throwOnInvalidBytes: true);
+
+                    var decoder = encoding.GetDecoder();
+                    char[] characters = new char[encoding.GetMaxCharCount(bytesRead)];
+
+                    // The preview may end partway through a UTF-8 character.
+                    // Only flush the decoder if the entire file has been read.
+                    int characterCount = decoder.GetChars(
+                        buffer,
+                        0,
+                        bytesRead,
+                        characters,
+                        0,
+                        flush: bytesRead >= fileLength);
+
+                    preview = new string(characters, 0, characterCount);
+                }
+                catch (System.Text.DecoderFallbackException)
+                {
+                    // Invalid UTF-8 indicates binary content.
+                    // Do not reject the package based on text prefixes.
+                    return false;
+                }
+
+                // Binary data can occasionally contain valid UTF-8 sequences.
+                // Reject the text classification if binary control characters
+                // are present, allowing normal text whitespace.
+                foreach (char character in preview)
+                {
+                    if (char.IsControl(character)
+                        && character != '\t'
+                        && character != '\r'
+                        && character != '\n')
+                    {
+                        return false;
+                    }
+                }
+
+                // Remove a genuine UTF-8 BOM, if present.
+                if (preview.Length > 0 && preview[0] == '\uFEFF')
+                    preview = preview.Substring(1);
+
+                preview = preview.TrimStart();
+
+                // Only perform text-prefix checks after establishing that
+                // the preview is consistent with UTF-8 text.
                 if (preview.StartsWith("<!DOCTYPE", StringComparison.OrdinalIgnoreCase)
                     || preview.StartsWith("<html", StringComparison.OrdinalIgnoreCase)
                     || preview.StartsWith("<?xml", StringComparison.OrdinalIgnoreCase)
-                    || preview.StartsWith("{", StringComparison.OrdinalIgnoreCase)
-                    || preview.StartsWith("[", StringComparison.OrdinalIgnoreCase)
+                    || preview.StartsWith("{", StringComparison.Ordinal)
+                    || preview.StartsWith("[", StringComparison.Ordinal)
                     || preview.StartsWith("Error", StringComparison.OrdinalIgnoreCase)
                     || preview.StartsWith("Not Found", StringComparison.OrdinalIgnoreCase))
                 {
@@ -997,10 +1080,25 @@ namespace BedrockLauncher.Handlers
                     return true;
                 }
 
-                if (fileLength < 64 * 1024)
+                // Preserve the existing small-file text detection fallback.
+                if (fileLength < SmallFileThreshold)
                 {
-                    int printable = buffer.Count(x => x == 9 || x == 10 || x == 13 || (x >= 32 && x <= 126));
-                    if (buffer.Length > 0 && printable / (double)buffer.Length > 0.9)
+                    int printable = 0;
+
+                    for (int i = 0; i < bytesRead; i++)
+                    {
+                        byte value = buffer[i];
+
+                        if (value == 9
+                            || value == 10
+                            || value == 13
+                            || (value >= 32 && value <= 126))
+                        {
+                            printable++;
+                        }
+                    }
+
+                    if (printable / (double)bytesRead > 0.9)
                     {
                         problem = "the downloaded file is too small and looks like a text response, not a Minecraft package";
                         return true;
