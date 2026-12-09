@@ -309,6 +309,152 @@ namespace BedrockLauncher.Pipeline.Tests
             Assert.Contains("GDK validation: OK", log);
         }
 
+        private const string MissingSplashText =
+            "Windows rejected the installation of Microsoft.MinecraftUWP_1.26.6501.0_x64__8wekyb3d8bbwe.msixvc " +
+            "on the package volume C:\\Program Files\\WindowsApps (HRESULT 0x80073CF6): Deployment failed: " +
+            "AppxManifest.xml(51,27): error 0x80070002: the splash screen image MCSplashScreen.png could not be found.";
+
+        private static GdkDeploymentRejectedException MissingSplashRejection() =>
+            new GdkDeploymentRejectedException(MissingSplashText, GdkDeploymentRejectedException.ErrorInstallRegistrationFailure, new Exception());
+
+        [Fact]
+        public void MissingFileRejectionIsRecognizedByItsNumbersOnly()
+        {
+            Assert.True(MissingSplashRejection().IsMissingPackageFile);
+
+            // Windows localizes the text; the numbers are what counts.
+            var localized = new GdkDeploymentRejectedException(
+                "(HRESULT 0x80073CF6): AppxManifest.xml(51,27): erro 0x80070002: nao foi possivel encontrar a imagem.",
+                GdkDeploymentRejectedException.ErrorInstallRegistrationFailure,
+                new Exception());
+            Assert.True(localized.IsMissingPackageFile);
+
+            // Same HRESULT without the missing-file error, and the missing-file error under another HRESULT.
+            Assert.False(new GdkDeploymentRejectedException(
+                "(HRESULT 0x80073CF6): error 0x80070005: access denied", GdkDeploymentRejectedException.ErrorInstallRegistrationFailure, new Exception()).IsMissingPackageFile);
+            Assert.False(new GdkDeploymentRejectedException(
+                "error 0x80070002", GdkLaunchPipeline.ErrorInstallPackageDowngrade, new Exception()).IsMissingPackageFile);
+        }
+
+        [Fact]
+        public async Task OlderPackageThatWindowsCannotUpdateInPlaceIsReplacedAfterConfirmation()
+        {
+            var required = Identities.Release("1.26.6501.0");
+            var older = Identities.Release("1.26.5203.0");
+            var inner = new FakeGdkPlatform { ConfirmReplace = true };
+            inner.Installed.Add(FakeGdkPlatform.Package(older));
+            var platform = new FailingInstallPlatform(inner, MissingSplashRejection());
+
+            InstalledPackageInfo launched = await new GdkLaunchPipeline(platform, _ => { }).LaunchAsync(Identities.GdkRequest(required));
+
+            Assert.Equal(required.FullName, launched.FullName);
+            Assert.Equal(new[] { required, required }, inner.InstallRequests);
+            Assert.Equal(new[] { "Query", "Install", "Confirm", "Remove", "Install" }, inner.Calls.Take(5));
+            Assert.Single(inner.Installed, x => x.FullName == required.FullName);
+        }
+
+        [Fact]
+        public async Task DecliningTheReplacementKeepsTheOlderPackageAndReportsWindowsError()
+        {
+            var required = Identities.Release("1.26.6501.0");
+            var older = Identities.Release("1.26.5203.0");
+            var inner = new FakeGdkPlatform { ConfirmReplace = false };
+            inner.Installed.Add(FakeGdkPlatform.Package(older));
+            var platform = new FailingInstallPlatform(inner, MissingSplashRejection());
+
+            var error = await Assert.ThrowsAsync<GdkDeploymentRejectedException>(
+                () => new GdkLaunchPipeline(platform, _ => { }).LaunchAsync(Identities.GdkRequest(required)));
+
+            Assert.Contains("0x80070002", error.Message);
+            Assert.Single(inner.InstallRequests);
+            Assert.DoesNotContain("Remove", inner.Calls);
+            Assert.Single(inner.Installed, x => x.FullName == older.FullName);
+        }
+
+        [Fact]
+        public async Task ReplacementIsTriedOnlyOnceWhenTheCleanInstallIsRejectedToo()
+        {
+            var required = Identities.Release("1.26.6501.0");
+            var older = Identities.Release("1.26.5203.0");
+            var inner = new FakeGdkPlatform { ConfirmReplace = true };
+            inner.Installed.Add(FakeGdkPlatform.Package(older));
+            var platform = new FailingInstallPlatform(inner, MissingSplashRejection(), MissingSplashRejection());
+
+            await Assert.ThrowsAsync<GdkDeploymentRejectedException>(
+                () => new GdkLaunchPipeline(platform, _ => { }).LaunchAsync(Identities.GdkRequest(required)));
+
+            Assert.Equal(2, inner.InstallRequests.Count);
+            Assert.Single(inner.Calls, call => call == "Remove");
+            Assert.Single(inner.Calls, call => call == "Confirm");
+        }
+
+        [Fact]
+        public async Task MissingFileRejectionOfACleanInstallRemovesNothing()
+        {
+            var required = Identities.Release("1.26.6501.0");
+            var inner = new FakeGdkPlatform { ConfirmReplace = true };
+            var platform = new FailingInstallPlatform(inner, MissingSplashRejection());
+
+            await Assert.ThrowsAsync<GdkDeploymentRejectedException>(
+                () => new GdkLaunchPipeline(platform, _ => { }).LaunchAsync(Identities.GdkRequest(required)));
+
+            Assert.Single(inner.InstallRequests);
+            Assert.DoesNotContain("Confirm", inner.Calls);
+            Assert.DoesNotContain("Remove", inner.Calls);
+        }
+
+        [Fact]
+        public async Task OtherRejectionsOfAnUpdateNeverRemoveTheInstalledPackage()
+        {
+            var required = Identities.Release("1.26.6501.0");
+            var older = Identities.Release("1.26.5203.0");
+            var inner = new FakeGdkPlatform { ConfirmReplace = true };
+            inner.Installed.Add(FakeGdkPlatform.Package(older));
+            var other = new GdkDeploymentRejectedException(
+                "(HRESULT 0x80073CF6): error 0x80070005: access denied", GdkDeploymentRejectedException.ErrorInstallRegistrationFailure, new Exception());
+            var platform = new FailingInstallPlatform(inner, other);
+
+            await Assert.ThrowsAsync<GdkDeploymentRejectedException>(
+                () => new GdkLaunchPipeline(platform, _ => { }).LaunchAsync(Identities.GdkRequest(required)));
+
+            Assert.DoesNotContain("Confirm", inner.Calls);
+            Assert.DoesNotContain("Remove", inner.Calls);
+            Assert.Single(inner.Installed, x => x.FullName == older.FullName);
+        }
+
+        /// <summary>Fails the first install requests with the given rejections, then behaves like the inner platform.</summary>
+        private sealed class FailingInstallPlatform : IGdkPlatform
+        {
+            private readonly FakeGdkPlatform inner;
+            private readonly Queue<Exception> failures;
+
+            public FailingInstallPlatform(FakeGdkPlatform inner, params Exception[] failures)
+            {
+                this.inner = inner;
+                this.failures = new Queue<Exception>(failures);
+            }
+
+            public IReadOnlyList<InstalledPackageInfo> GetInstalledPackages(string family) => inner.GetInstalledPackages(family);
+            public bool IsLauncherOwnedLocation(string location) => inner.IsLauncherOwnedLocation(location);
+
+            public Task InstallExactAsync(GdkLaunchRequest request)
+            {
+                if (failures.Count == 0)
+                    return inner.InstallExactAsync(request);
+
+                inner.Calls.Add("Install");
+                inner.InstallRequests.Add(request.RequiredPackage);
+                throw failures.Dequeue();
+            }
+
+            public Task<bool> ConfirmReplaceAsync(GdkLaunchRequest request, GdkInstallEvaluation evaluation) => inner.ConfirmReplaceAsync(request, evaluation);
+            public Task RemovePackageAsync(InstalledPackageInfo package, bool launcherRegistration) => inner.RemovePackageAsync(package, launcherRegistration);
+            public void PrepareBootstrap(GdkLaunchRequest request, InstalledPackageInfo package) => inner.PrepareBootstrap(request, package);
+            public void RecordInstall(GdkLaunchRequest request, InstalledPackageInfo package) => inner.RecordInstall(request, package);
+            public void PrepareSaveData(GdkLaunchRequest request) => inner.PrepareSaveData(request);
+            public Task<bool> ActivateAsync(GdkLaunchRequest request, InstalledPackageInfo package) => inner.ActivateAsync(request, package);
+        }
+
         /// <summary>Simulates the package becoming registered while Windows reports a downgrade error.</summary>
         private sealed class RacingPlatform : IGdkPlatform
         {

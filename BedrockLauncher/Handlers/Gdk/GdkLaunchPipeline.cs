@@ -121,7 +121,29 @@ namespace BedrockLauncher.Handlers
 
                 case GdkInstallStatus.OlderInstalled:
                     log($"Resolution: {evaluation.Installed.FullName} is older than required; installing exactly {required.FullName}.");
-                    await InstallExactAsync(request);
+                    try
+                    {
+                        await InstallExactAsync(request);
+                    }
+                    catch (GdkDeploymentRejectedException e) when (e.IsMissingPackageFile)
+                    {
+                        // Windows updates the installed package in place, and that can fail to register when a file the
+                        // new manifest names is missing (HRESULT 0x80073CF6 / 0x80070002, e.g. the splash screen image).
+                        // A clean install does not depend on the installed package, so after the user's confirmation the
+                        // older package is removed (save data is kept) and the required one is installed on its own.
+                        // Any other rejection is not recovered from: nothing is removed for it.
+                        log($"Windows could not update {evaluation.Installed.FullName} in place (HRESULT 0x{e.DeploymentHResult:X8}, a file of the package is missing).");
+
+                        if (!await platform.ConfirmReplaceAsync(request, evaluation))
+                        {
+                            log("Resolution: replacement declined; launch blocked.");
+                            throw;
+                        }
+
+                        log($"Resolution: replacing {evaluation.Installed.FullName} with {required.FullName} (confirmed).");
+                        await platform.RemovePackageAsync(evaluation.Installed, launcherRegistration: false);
+                        await InstallExactAsync(request);
+                    }
                     break;
 
                 case GdkInstallStatus.OccupiedByLauncherRegistration:
