@@ -93,6 +93,7 @@ namespace BedrockLauncher
 
         public static Dictionary<string, string> Themes = new Dictionary<string, string>()
         {
+            { "DeepFreeze",                        ThemesPathPrefix + "26.70_deep_freeze.png" },
             { "WildernessBound",                   ThemesPathPrefix + "26.50_wilderness_bound.png" },
             { "ChaosCubed",                        ThemesPathPrefix + "26.30_chaos_cubed.png" },
             { "TinyTakeover",                      ThemesPathPrefix + "26.10_tiny_takeover.png" },
