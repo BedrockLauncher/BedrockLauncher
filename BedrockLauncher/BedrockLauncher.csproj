@@ -90,15 +90,15 @@
 		</PackageReference>
 		<PackageReference Include="HtmlAgilityPack" Version="1.13.1" />
 		<PackageReference Include="ini-parser-netcore" Version="3.0.0" />
-		<PackageReference Include="Markdig" Version="1.5.1" />
+		<PackageReference Include="Markdig" Version="1.6.0" />
 		<PackageReference Include="MdXaml" Version="1.27.0" />
 		<PackageReference Include="Microsoft.Xaml.Behaviors.Wpf" Version="1.1.161" />
 		<PackageReference Include="MimeMapping" Version="4.0.0" />
 		<PackageReference Include="Newtonsoft.Json" Version="13.0.4" />
 		<PackageReference Include="NLog" Version="6.2.2" />
-		<PackageReference Include="NLog.Targets.Trace" Version="6.0.3" />
-		<PackageReference Include="PostSharp" Version="2026.0.19" />
-		<PackageReference Include="PostSharp.Patterns.Model" Version="2026.0.19" />
+		<PackageReference Include="NLog.Targets.Trace" Version="6.2.2" />
+		<PackageReference Include="PostSharp" Version="2026.0.20" />
+		<PackageReference Include="PostSharp.Patterns.Model" Version="2026.0.20" />
 		<PackageReference Include="RestSharp" Version="114.1.0" />
 		<PackageReference Include="Sentinel.NLogViewer" Version="4.0.0" />
 		<PackageReference Include="SymbolicLinkSupport" Version="1.2.0" />
