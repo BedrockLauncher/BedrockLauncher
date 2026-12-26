@@ -6,6 +6,7 @@ using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using System.Xml.Linq;
+using Microsoft.Win32;
 
 namespace BedrockLauncher.Handlers
 {
@@ -110,6 +111,33 @@ namespace BedrockLauncher.Handlers
             finally
             {
                 Marshal.ReleaseComObject(manager);
+            }
+        }
+
+        /// <summary>
+        /// Newer Gaming Services ignore our gamelaunchhelper.dll and use the one in System32. That one hands the launch
+        /// to the Xbox app, and if the Xbox app isn't running in the background the game never opens (#735).
+        /// With a LaunchCallerId set for the package it starts the game itself.
+        /// </summary>
+        internal static void EnsureLaunchCallerId(string packageFullName)
+        {
+            try
+            {
+                using RegistryKey key = Registry.CurrentUser.CreateSubKey(
+                    $@"Software\Microsoft\GamingServices\GameLaunch\{packageFullName}");
+
+                // Already there, probably written by the Xbox app. Leave it alone.
+                if (!string.IsNullOrWhiteSpace(key.GetValue("LaunchCallerId") as string))
+                    return;
+
+                // Same value the Xbox app writes.
+                key.SetValue("LaunchCallerId", "XboxAppTray_NoIdentity", RegistryValueKind.String);
+                Trace.WriteLine($"[GDK] LaunchCallerId set for {packageFullName}");
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is System.Security.SecurityException)
+            {
+                // Not worth blocking the launch, older Gaming Services work without it.
+                Trace.WriteLine($"[GDK] Could not set LaunchCallerId for {packageFullName}: {ex.Message}");
             }
         }
 
