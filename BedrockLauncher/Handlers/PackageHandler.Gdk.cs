@@ -1160,6 +1160,9 @@ namespace BedrockLauncher.Handlers
             {
                 MainDataModel.Default.ProgressBarState.SetProgressBarState(LauncherState.isLaunching);
 
+                // The key is per package version, so check it on every launch.
+                GdkRegistration.EnsureLaunchCallerId(package.FullName);
+
                 if (request.LaunchEditor)
                 {
                     return await handler.TryLaunchUriInPackage(
