@@ -4,6 +4,7 @@ using JemExtensions;
 using PostSharp.Patterns.Model;
 using System;
 using System.ComponentModel;
+using System.Diagnostics;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Media.Animation;
@@ -49,6 +50,9 @@ namespace BedrockLauncher.ViewModels
         private Visibility _animTextVisibility =
             Visibility.Collapsed;
         private string _information;
+        private readonly Stopwatch _downloadSpeedTimer = new Stopwatch();
+        private long _downloadSpeedSampleBytes;
+        private double _downloadBytesPerSecond;
 
         #endregion
 
@@ -235,6 +239,7 @@ namespace BedrockLauncher.ViewModels
                     return;
 
                 _currentState = value;
+                ResetDownloadSpeed();
 
                 OnPropertyChanged(nameof(CurrentState));
                 OnPropertyChanged(nameof(Description));
@@ -564,7 +569,11 @@ namespace BedrockLauncher.ViewModels
                         2)
                     .ToString("0.00");
 
-                return $"{current} MB / {total} MB";
+                var speed =
+                    (_downloadBytesPerSecond / 1024 / 1024)
+                    .ToString("0.00");
+
+                return $"{current} MB / {total} MB · {speed} MB/s";
             }
 
             if (S.IfAny(
@@ -600,6 +609,7 @@ namespace BedrockLauncher.ViewModels
 
         public void ResetProgressBarProgress()
         {
+            ResetDownloadSpeed();
             CurrentProgress = 0;
             ActualCurrentProgress = 0;
             ActualTotalProgress = 0;
@@ -611,6 +621,7 @@ namespace BedrockLauncher.ViewModels
             long currentProgress,
             long totalProgress)
         {
+            UpdateDownloadSpeed(currentProgress);
             int currentPercent = 0;
 
             if (totalProgress > 0 &&
@@ -640,6 +651,41 @@ namespace BedrockLauncher.ViewModels
                 totalProgress;
 
             IsIndeterminate = false;
+        }
+
+        private void ResetDownloadSpeed()
+        {
+            _downloadSpeedTimer.Reset();
+            _downloadSpeedSampleBytes = 0;
+            _downloadBytesPerSecond = 0;
+            OnPropertyChanged(nameof(TextualProgress));
+        }
+
+        private void UpdateDownloadSpeed(long currentProgress)
+        {
+            if (CurrentState != LauncherState.isDownloading)
+                return;
+
+            // A decreasing byte count starts a new file or a retried download.
+            if (!_downloadSpeedTimer.IsRunning ||
+                currentProgress < ActualCurrentProgress)
+            {
+                ResetDownloadSpeed();
+                _downloadSpeedSampleBytes = Math.Max(0, currentProgress);
+                _downloadSpeedTimer.Start();
+                return;
+            }
+
+            double elapsedSeconds = _downloadSpeedTimer.Elapsed.TotalSeconds;
+            if (elapsedSeconds < 0.5)
+                return;
+
+            _downloadBytesPerSecond =
+                Math.Max(0, currentProgress - _downloadSpeedSampleBytes) /
+                elapsedSeconds;
+            _downloadSpeedSampleBytes = currentProgress;
+            _downloadSpeedTimer.Restart();
+            OnPropertyChanged(nameof(TextualProgress));
         }
 
         public void SetGameRunningStatus(
