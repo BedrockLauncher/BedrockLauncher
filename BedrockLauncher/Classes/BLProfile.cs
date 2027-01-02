@@ -19,6 +19,7 @@ namespace BedrockLauncher.Classes
         public string Name { get; set; }
         public string UUID { get; set; }
         public string ProfilePath { get; set; }
+        public string AccountId { get; set; }
         public ObservableCollection<BLInstallation> Installations { get; set; } = new ObservableCollection<BLInstallation>();
 
 
@@ -39,11 +40,12 @@ namespace BedrockLauncher.Classes
         #endregion
 
         public BLProfile() { }
-        public BLProfile(string name, string path, string uuid)
+        public BLProfile(string name, string path, string uuid, string accountId)
         {
             Name = name;
             ProfilePath = path;
             UUID = uuid;
+            AccountId = accountId;
         }
     }
 

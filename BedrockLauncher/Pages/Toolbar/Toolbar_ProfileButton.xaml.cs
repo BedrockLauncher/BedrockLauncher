@@ -44,6 +44,9 @@ namespace BedrockLauncher.Pages.Toolbar
 
         private void OpenContextMenu()
         {
+            bool allowEditing = MainDataModel.Default.ProgressBarState.AllowEditing;
+            EditProfileButton.IsEnabled = allowEditing;
+
             if (OtherAccountControls.Count <= 1)
             {
                 RemoveProfileButton.IsEnabled = false;
@@ -52,7 +55,7 @@ namespace BedrockLauncher.Pages.Toolbar
             }
             else
             {
-                RemoveProfileButton.IsEnabled = true;
+                RemoveProfileButton.IsEnabled = allowEditing;
                 OtherAccountsHeader.Visibility = Visibility.Visible;
                 OtherAccountsSeperator.Visibility = Visibility.Visible;
             }

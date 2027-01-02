@@ -2,7 +2,10 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Interop;
 using BedrockLauncher.Classes;
+using BedrockLauncher.Exceptions;
+using BedrockLauncher.Handlers;
 using BedrockLauncher.ViewModels;
 
 namespace BedrockLauncher.Pages.Preview.Profile
@@ -20,6 +23,7 @@ namespace BedrockLauncher.Pages.Preview.Profile
         {
             InitializeComponent();
             DataContext = ViewModel;
+            LoadAccounts(string.Empty);
         }
 
         public Component_AddProfileContainer(BLProfile profileToEdit)
@@ -32,6 +36,7 @@ namespace BedrockLauncher.Pages.Preview.Profile
             ViewModel.ProfileUUID = profileToEdit.UUID;
             ViewModel.ProfileImage = profileToEdit.ImagePath;
             ViewModel.ProfileDirectory = profileToEdit.ProfilePath;
+            LoadAccounts(profileToEdit.AccountId);
 
             CreateProfileSubtitle.Text = this.FindResource("NewProfile_EditProfileSubTitle") as string;
             CreateProfileButtonText.Text = this.FindResource("NewProfile_EditProfileButton") as string;
@@ -65,7 +70,7 @@ namespace BedrockLauncher.Pages.Preview.Profile
 
         public void UpdateProfile()
         {
-            if (MainDataModel.Default.Config.Profile_Edit(ViewModel.ProfileName, ViewModel.ProfileUUID, ViewModel.ProfileDirectory, ViewModel.ProfileImage))
+            if (MainDataModel.Default.Config.Profile_Edit(ViewModel.ProfileName, ViewModel.ProfileUUID, ViewModel.ProfileDirectory, ViewModel.ProfileImage, ViewModel.ProfileAccountId))
             {
                 Confirm?.Invoke(this, EventArgs.Empty);
             }
@@ -77,7 +82,7 @@ namespace BedrockLauncher.Pages.Preview.Profile
         }
         public void CreateProfile()
         {
-            if (MainDataModel.Default.Config.Profile_Add(ViewModel.ProfileName, ViewModel.ProfileUUID, ViewModel.ProfileDirectory, ViewModel.ProfileImage))
+            if (MainDataModel.Default.Config.Profile_Add(ViewModel.ProfileName, ViewModel.ProfileUUID, ViewModel.ProfileDirectory, ViewModel.ProfileImage, ViewModel.ProfileAccountId))
             {
                 Confirm?.Invoke(this, EventArgs.Empty);
             }
@@ -97,6 +102,41 @@ namespace BedrockLauncher.Pages.Preview.Profile
         {
             if (string.IsNullOrEmpty(ViewModel.ProfileDirectory) || ViewModel.ProfileName.StartsWith(ViewModel.ProfileDirectory)) 
                 ViewModel.ProfileDirectory = ViewModel.ProfileName;
+        }
+
+        private void LoadAccounts(string accountId)
+        {
+            var accounts = MainDataModel.Default.Config.accounts;
+            var current = AccountHandler.GetCurrentAccount();
+            string defaultId = current != null && accounts.ContainsKey(current.Id) ? current.Id : string.Empty;
+
+            ViewModel.Accounts.Clear();
+            if (defaultId == string.Empty)
+                ViewModel.Accounts.Add(new BLAccount(string.Empty, string.Empty, current?.Gamertag ?? this.FindResource("NewProfile_DefaultAccount") as string));
+            foreach (var account in accounts.Values) ViewModel.Accounts.Add(account);
+
+            ViewModel.ProfileAccountId = accounts.ContainsKey(accountId ?? string.Empty) ? accountId : defaultId;
+        }
+
+        private async void AddAccountButton_Click(object sender, RoutedEventArgs e)
+        {
+            AddAccountButton.IsEnabled = false;
+            try
+            {
+                var account = await AccountHandler.SignIn(new WindowInteropHelper(Window.GetWindow(this)).Handle);
+                if (account == null) return;
+
+                MainDataModel.Default.Config.Account_Add(account);
+                LoadAccounts(account.Id);
+            }
+            catch (AccountSignInFailedException ex)
+            {
+                _ = MainDataModel.BackwardsCommunicationHost.exceptionmsg(ex);
+            }
+            finally
+            {
+                AddAccountButton.IsEnabled = true;
+            }
         }
 
         private void Button_Click(object sender, RoutedEventArgs e)

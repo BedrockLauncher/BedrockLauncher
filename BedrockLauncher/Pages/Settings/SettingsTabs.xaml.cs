@@ -1,4 +1,5 @@
-﻿using BedrockLauncher.Pages.Settings.General;
+﻿using BedrockLauncher.Pages.Settings.Accounts;
+using BedrockLauncher.Pages.Settings.General;
 using BedrockLauncher.Pages.Settings.Versions;
 using BedrockLauncher.UI.Components;
 using System;
@@ -24,6 +25,7 @@ namespace BedrockLauncher.Pages.Settings
     {
         public GeneralSettingsPage generalSettingsPage = new GeneralSettingsPage();
         public VersionsPage versionsSettingsPage = new VersionsPage();
+        public AccountsSettingsPage accountsSettingsPage = new AccountsSettingsPage();
         public AboutPage aboutPage = new AboutPage();
 
         private Navigator Navigator { get; set; } = new Navigator();
@@ -44,6 +46,7 @@ namespace BedrockLauncher.Pages.Settings
             List<ToggleButton> toggleButtons = new List<ToggleButton>() {
                 GeneralButton,
                 VersionsButton,
+                AccountsButton,
                 AboutButton
                                                                       };
 
@@ -67,6 +70,7 @@ namespace BedrockLauncher.Pages.Settings
 
             if (senderName == GeneralButton.Name) NavigateToGeneralPage();
             else if (senderName == VersionsButton.Name) NavigateToVersionsPage();
+            else if (senderName == AccountsButton.Name) NavigateToAccountsPage();
             else if (senderName == AboutButton.Name) NavigateToAboutPage();
         });
 
@@ -82,9 +86,15 @@ namespace BedrockLauncher.Pages.Settings
             Task.Run(() => Navigator.Navigate(SettingsScreenFrame, versionsSettingsPage));
         }
 
-        public void NavigateToAboutPage()
+        public void NavigateToAccountsPage()
         {
             Navigator.UpdatePageIndex(2);
+            Task.Run(() => Navigator.Navigate(SettingsScreenFrame, accountsSettingsPage));
+        }
+
+        public void NavigateToAboutPage()
+        {
+            Navigator.UpdatePageIndex(3);
             Task.Run(() => Navigator.Navigate(SettingsScreenFrame, aboutPage));
         }
 

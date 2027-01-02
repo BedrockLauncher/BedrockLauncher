@@ -27,6 +27,7 @@ namespace BedrockLauncher.Classes
 
 
         public Dictionary<string, BLProfile> profiles { get; set; } = new Dictionary<string, BLProfile>();
+        public Dictionary<string, BLAccount> accounts { get; set; } = new Dictionary<string, BLAccount>();
 
         #region Runtime Values
         [JsonIgnore]
@@ -235,10 +236,10 @@ namespace BedrockLauncher.Classes
             char[] invalidFileNameChars = Path.GetInvalidFileNameChars();
             return new string(pathName.Select(ch => invalidFileNameChars.Contains(ch) ? '_' : ch).ToArray());
         }
-        public bool Profile_Add(string name, string uuid, string directory, string img)
+        public bool Profile_Add(string name, string uuid, string directory, string img, string accountId)
         {
             var real_directory = ValidatePathName(directory);
-            BLProfile profileSettings = new BLProfile(name, real_directory, uuid);
+            BLProfile profileSettings = new BLProfile(name, real_directory, uuid, accountId);
             
 
             if (profiles.ContainsKey(uuid)) return false;
@@ -254,7 +255,7 @@ namespace BedrockLauncher.Classes
             }
 
         }
-        public bool Profile_Edit(string name, string uuid, string directory, string img)
+        public bool Profile_Edit(string name, string uuid, string directory, string img, string accountId)
         {
             var real_directory = ValidatePathName(directory);
 
@@ -263,6 +264,7 @@ namespace BedrockLauncher.Classes
             {
                 profiles[uuid].Name = name;
                 profiles[uuid].ProfilePath = name;
+                profiles[uuid].AccountId = accountId;
                 GenerateProfileImage(img, uuid);
 
                 Profile_Switch(uuid);
@@ -293,7 +295,27 @@ namespace BedrockLauncher.Classes
                 OnPropertyChanged(nameof(CurrentInstallations));
                 OnPropertyChanged(nameof(CurrentInstallation));
                 OnPropertyChanged(nameof(CurrentProfileImagePath));
+
+                MainDataModel.Default.PackageManager.UpdateGameRunningStatus();
             }
+        }
+
+        public void Account_Add(BLAccount account)
+        {
+            accounts[account.Id] = account;
+            Save();
+        }
+
+        public void Account_Remove(BLAccount account)
+        {
+            accounts.Remove(account.Id);
+            foreach (var profile in profiles.Values.Where(x => x.AccountId == account.Id)) profile.AccountId = string.Empty;
+            Save();
+        }
+
+        public BLAccount Account_Get(BLProfile profile)
+        {
+            return accounts.GetValueOrDefault(profile.AccountId ?? string.Empty);
         }
 
         public void Installation_Add(BLInstallation installation)

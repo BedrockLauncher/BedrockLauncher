@@ -41,11 +41,20 @@ namespace BedrockLauncher.Pages.Settings.General
             TEMP_FixedDirectoryState = Properties.LauncherSettings.Default.FixedDirectory;
 
             portableModeCheckBox.IsChecked = TEMP_PortableModeState;
+            multiAccountCheckBox.IsChecked = Handlers.RuntimeHandler.IsMultiAccountEnabled();
 
             UpdateDirectoryPathTextbox();
         }
 
         private void Checkbox_Click(object sender, RoutedEventArgs e) => Properties.LauncherSettings.Default.Save();
+
+        private async void multiAccountCheckBox_Click(object sender, RoutedEventArgs e)
+        {
+            if (multiAccountCheckBox.IsChecked == true) await Handlers.AccountHandler.EnableMultiAccount();
+            else await Handlers.RuntimeHandler.SetMultiAccount(false);
+
+            multiAccountCheckBox.IsChecked = Handlers.RuntimeHandler.IsMultiAccountEnabled();
+        }
 
         private void CrowdinButton_Click(object sender, RoutedEventArgs e) => JemExtensions.WebExtensions.LaunchWebLink("https://crowdin.com/project/bedrocklauncher");
 

@@ -32,6 +32,7 @@
     <Compile Include="..\..\BedrockLauncher\Handlers\PackageRegistrationMatcher.cs" Link="Launcher\PackageRegistrationMatcher.cs" />
     <Compile Include="..\..\BedrockLauncher\Handlers\Gdk\GdkLaunchPipeline.cs" Link="Launcher\GdkLaunchPipeline.cs" />
     <Compile Include="..\..\BedrockLauncher\Handlers\Gdk\GdkInstallRecord.cs" Link="Launcher\GdkInstallRecord.cs" />
+    <Compile Include="..\..\BedrockLauncher\Handlers\Gdk\GdkInstance.cs" Link="Launcher\GdkInstance.cs" />
     <Compile Include="..\..\BedrockLauncher\Handlers\Gdk\GdkLaunchHelperDeployment.cs" Link="Launcher\GdkLaunchHelperDeployment.cs" />
     <Compile Include="..\..\BedrockLauncher\Handlers\Gdk\GdkSaveDataRedirector.cs" Link="Launcher\GdkSaveDataRedirector.cs" />
     <Compile Include="..\..\BedrockLauncher\Exceptions\SaveRedirectionFailedException.cs" Link="Launcher\SaveRedirectionFailedException.cs" />

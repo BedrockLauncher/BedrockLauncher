@@ -3,6 +3,7 @@ using BedrockLauncher.Downloaders;
 using JemExtensions;
 using SymbolicLinkSupport;
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
@@ -48,8 +49,10 @@ namespace BedrockLauncher.Handlers
         private static readonly string[] MinecraftPackageExtensions = [".Appx", ".appx", ".msix", ".msixbundle", ".appxbundle"];
 
         public VersionDownloader VersionDownloader { get; private set; } = new VersionDownloader();
-        public Process GameHandle { get; private set; } = null;
+        private readonly ConcurrentDictionary<string, Process> GameHandles = new ConcurrentDictionary<string, Process>();
+        public Process GameHandle { get => GameHandles.GetValueOrDefault(Properties.LauncherSettings.Default.CurrentProfileUUID ?? string.Empty); }
         public bool isGameRunning { get => GameHandle != null; }
+        public bool isAnyGameRunning { get => !GameHandles.IsEmpty; }
 
         private enum PackagePayloadKind
         {
@@ -78,12 +81,12 @@ namespace BedrockLauncher.Handlers
             switch (v.PackageType)
             {
                 case PackageType.GDK:
-                    await PlayGdkPackage(v, dirPath, keepLauncherOpen, launchEditor);
+                    await PlayGdkPackage(profile, v, dirPath, keepLauncherOpen, launchEditor);
                     break;
 
                 case PackageType.UWP:
                     if (await InstallPackage(v, dirPath))
-                        await LaunchPackage(v, dirPath, keepLauncherOpen, launchEditor);
+                        await LaunchPackage(profile, v, dirPath, keepLauncherOpen, launchEditor);
                     break;
 
                 default:
@@ -94,7 +97,7 @@ namespace BedrockLauncher.Handlers
         }
 
         /// <summary>UWP launch. The registered package of the family must be the selected version's loose registration.</summary>
-        public async Task LaunchPackage(MCVersion v, string dirPath, bool KeepLauncherOpen, bool LaunchEditor)
+        public async Task LaunchPackage(BLProfile profile, MCVersion v, string dirPath, bool KeepLauncherOpen, bool LaunchEditor)
         {
             try
             {
@@ -103,7 +106,7 @@ namespace BedrockLauncher.Handlers
 
                 ValidateUwpRegistration(v);
 
-                if (!LaunchEditor && await TryLaunchPackageActivation(v, KeepLauncherOpen))
+                if (!LaunchEditor && await TryLaunchPackageActivation(profile, v, KeepLauncherOpen))
                 {
                     Trace.WriteLine("App launch finished through package activation fallback.");
                     if (!KeepLauncherOpen)
@@ -119,7 +122,7 @@ namespace BedrockLauncher.Handlers
                     if (!KeepLauncherOpen)
                         await Application.Current.Dispatcher.InvokeAsync(() => Application.Current.MainWindow.Close());
                     else
-                        await GetGameHandle(Constants.MINECRAFT_PROCESS_NAME);
+                        await GetGameHandle(profile, Constants.MINECRAFT_PROCESS_NAME);
                 }
                 else if (!LaunchEditor)
                 {
@@ -227,7 +230,7 @@ namespace BedrockLauncher.Handlers
             Trace.WriteLine($"UWP validation: OK ({match.Id.FullName} at {v.GameDirectory})");
         }
 
-        private async Task<bool> TryLaunchPackageActivation(MCVersion v, bool keepLauncherOpen)
+        private async Task<bool> TryLaunchPackageActivation(BLProfile profile, MCVersion v, bool keepLauncherOpen)
         {
             try
             {
@@ -247,7 +250,7 @@ namespace BedrockLauncher.Handlers
                 }
 
                 if (keepLauncherOpen)
-                    await GetGameHandle(Constants.MINECRAFT_PROCESS_NAME);
+                    await GetGameHandle(profile, Constants.MINECRAFT_PROCESS_NAME);
 
                 return true;
             }
@@ -269,6 +272,8 @@ namespace BedrockLauncher.Handlers
 
                 if (v.PackageType != PackageType.UWP)
                     throw new InvalidOperationException($"Minecraft {v.Name} is a {v.PackageType} version and cannot use the UWP pipeline.");
+
+                EnsureNoProfilePlaying(Constants.GetPackageFamily(v.Type));
 
                 if (!v.IsInstalled)
                 {
@@ -431,13 +436,14 @@ namespace BedrockLauncher.Handlers
 
         public async Task ClosePackage()
         {
-            if (GameHandle != null)
+            Process game = GameHandle;
+            if (game != null)
             {
                 string title = BedrockLauncher.Localization.Language.LanguageManager.GetResource("Dialog_KillGame_Title") as string;
                 string content = BedrockLauncher.Localization.Language.LanguageManager.GetResource("Dialog_KillGame_Text") as string;
                 var result = await DialogPrompt.ShowDialog_YesNo(title, content);
 
-                if (result == System.Windows.Forms.DialogResult.Yes) GameHandle.Kill();
+                if (result == System.Windows.Forms.DialogResult.Yes) game.Kill();
             }
         }
         public async Task RemovePackage(MCVersion v)
@@ -535,7 +541,7 @@ namespace BedrockLauncher.Handlers
 
         #region Private Throwable Methods
 
-        private async Task GetGameHandle(string processName)
+        private async Task GetGameHandle(BLProfile profile, string processName)
         {
             await Task.Run(() =>
             {
@@ -552,20 +558,18 @@ namespace BedrockLauncher.Handlers
                     if (MinecraftProcesses.Length == 0)
                     {
                         Trace.WriteLine("Failed to attach Minecraft process: Timed out waiting for process.");
-                        GameHandle = null;
-                        MainDataModel.Default.ProgressBarState.SetGameRunningStatus(false);
+                        DetachGameProcess(profile);
                         return;
                     }
 
                     if (MinecraftProcesses.Length == 1)
                     {
-                        AttachGameProcess(MinecraftProcesses[0]);
+                        AttachGameProcess(profile, MinecraftProcesses[0]);
                     }
                     else
                     {
                         Trace.WriteLine("Failed to attach Minecraft process: Too many processes found");
-                        GameHandle = null;
-                        MainDataModel.Default.ProgressBarState.SetGameRunningStatus(false);
+                        DetachGameProcess(profile);
                     }
                 }
                 catch (InvalidOperationException e)
@@ -584,23 +588,30 @@ namespace BedrockLauncher.Handlers
 
         }
 
-        private void AttachGameProcess(Process process)
+        private void AttachGameProcess(BLProfile profile, Process process)
         {
-            MainDataModel.Default.ProgressBarState.SetGameRunningStatus(true);
-            GameHandle = process;
-            GameHandle.EnableRaisingEvents = true;
-            GameHandle.Exited += OnPackageExit;
+            GameHandles[profile.UUID] = process;
+            UpdateGameRunningStatus();
+            process.Exited += OnPackageExit;
+            process.EnableRaisingEvents = true;
 
             void OnPackageExit(object sender, EventArgs e)
             {
                 Process p = sender as Process;
                 p.Exited -= OnPackageExit;
-                GameHandle = null;
-                MainDataModel.Default.ProgressBarState.SetGameRunningStatus(false);
+                DetachGameProcess(profile);
             }
 
             Trace.WriteLine($"Successfully attached Minecraft process {process.Id}");
         }
+
+        private void DetachGameProcess(BLProfile profile)
+        {
+            GameHandles.TryRemove(profile.UUID, out _);
+            UpdateGameRunningStatus();
+        }
+
+        public void UpdateGameRunningStatus() => MainDataModel.Default.ProgressBarState.SetGameRunningStatus(isGameRunning, isAnyGameRunning);
 
         private async Task DownloadAndExtractPackage(MCVersion v)
         {
@@ -1459,6 +1470,8 @@ namespace BedrockLauncher.Handlers
             else if (e.GetType() == typeof(PackageExtractionFailedException)) SetError(e, "Extraction failed", "Error_AppExtractionFailed_Title", "Error_AppExtractionFailed");
             else if (e.GetType() == typeof(PackageDownloadFailedException)) SetError(e, "Download failed", "Error_AppDownloadFailed_Title", "Error_AppDownloadFailed");
             else if (e.GetType() == typeof(BetaAuthenticationFailedException)) SetError(e, "Authentication failed", "Error_AuthenticationFailed_Title", "Error_AuthenticationFailed");
+            else if (e.GetType() == typeof(AccountSignInFailedException)) SetGdkError(e, "Sign in failed");
+            else if (e.GetType() == typeof(AccountRemoveFailedException)) SetGdkError(e, "Account not removed");
             else if (e.GetType() == typeof(AppLaunchFailedException)) SetError(e, "App launch failed", "Error_AppLaunchFailed_Title", "Error_AppLaunchFailed");
             else if (e.GetType() == typeof(PackageRegistrationFailedException)) SetError(e, "App registeration failed", "Error_AppReregisterFailed_Title", "Error_AppReregisterFailed");
             else if (e.GetType() == typeof(PackageRemovalFailedException)) SetError(e, "App uninstall failed", "Error_AppUninstallFailed_Title", "Error_AppUninstallFailed");

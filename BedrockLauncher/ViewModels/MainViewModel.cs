@@ -69,7 +69,7 @@ namespace BedrockLauncher.ViewModels
             Action action = new Action(() => MainWindow.Close());
 
             bool doNotClose = Properties.LauncherSettings.Default.KeepLauncherOpen && 
-                MainDataModel.Default.PackageManager.isGameRunning && !MainDataModel.Default.AllowedToCloseWithGameOpen;
+                MainDataModel.Default.PackageManager.isAnyGameRunning && !MainDataModel.Default.AllowedToCloseWithGameOpen;
 
             if (doNotClose) { e.Cancel = true; LauncherCanNotCloseDialog(action); }
             else e.Cancel = false;

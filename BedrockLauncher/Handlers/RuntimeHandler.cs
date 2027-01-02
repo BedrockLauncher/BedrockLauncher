@@ -18,6 +18,9 @@ namespace BedrockLauncher.Handlers
     {
         static TraceSwitch traceSwitch = new TraceSwitch("General", "Entire Application") { Level = TraceLevel.Verbose };
 
+        private const string GamingServicesKey = @"SOFTWARE\Microsoft\GamingServices";
+        private const string MultiAccountValue = "UndockedAuthEnabled";
+
         private static bool IsBugrockEnabled = false;
         public static bool IsBugRockOfTheWeek() => IsBugrockEnabled;
         public static async Task InitalizeBugRockOfTheWeek() => IsBugrockEnabled = await ChangelogDownloader.GetBedrockOfTheWeekStatus();
@@ -85,6 +88,53 @@ namespace BedrockLauncher.Handlers
                                "This allows the launcher to run without requiring administrator privileges each time.";
 
                 MessageBox.Show(message, "Enable Windows Developer Mode", MessageBoxButton.OK, MessageBoxImage.Information);
+            }
+        }
+
+        /// <summary>
+        /// Checks if every Xbox game signs in on its own instead of sharing the one account Gaming Services keeps
+        /// signed in, which is what lets several accounts play at the same time
+        /// </summary>
+        /// <returns></returns>
+        public static bool IsMultiAccountEnabled()
+        {
+            try
+            {
+                using RegistryKey localKey = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, GetCurrentView());
+                using RegistryKey key = localKey.OpenSubKey(GamingServicesKey, false);
+                return key?.GetValue(MultiAccountValue) is int intValue && intValue == 0;
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Trace.WriteLine("Could not check multi-account status: " + ex.Message);
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// Turns the multi-account mode on or off. Only an administrator can, so Windows asks for permission
+        /// </summary>
+        public static async Task SetMultiAccount(bool enabled)
+        {
+            string key = $"\"HKLM\\{GamingServicesKey}\" /v {MultiAccountValue}";
+            ProcessStartInfo startInfo = new ProcessStartInfo("reg.exe")
+            {
+                Arguments = enabled ? $"add {key} /t REG_DWORD /d 0 /f /reg:64" : $"delete {key} /f /reg:64",
+                UseShellExecute = true,
+                Verb = "runas",
+                WindowStyle = ProcessWindowStyle.Hidden
+            };
+
+            try
+            {
+                using (Process process = Process.Start(startInfo))
+                {
+                    await process.WaitForExitAsync();
+                }
+            }
+            catch (System.ComponentModel.Win32Exception ex)
+            {
+                System.Diagnostics.Trace.WriteLine("Could not change multi-account status: " + ex.Message);
             }
         }
 

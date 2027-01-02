@@ -1,5 +1,6 @@
 ﻿using BedrockLauncher.Classes;
 using BedrockLauncher.Enums;
+using BedrockLauncher.Handlers;
 using JemExtensions;
 using PostSharp.Patterns.Model;
 using System;
@@ -36,6 +37,7 @@ namespace BedrockLauncher.ViewModels
         private ICommand _cancelCommand;
         private bool _allowCancel;
         private bool _isGameRunning;
+        private bool _isAnyGameRunning;
         private bool _playButtonLanguageChanged;
         private bool _show;
         private LauncherState _currentState;
@@ -98,6 +100,22 @@ namespace BedrockLauncher.ViewModels
                 OnPropertyChanged(nameof(PlayButtonString));
                 OnPropertyChanged(nameof(PlayEditorButtonString));
                 OnPropertyChanged(nameof(AllowEditing));
+            }
+        }
+
+        public bool IsAnyGameRunning
+        {
+            get => _isAnyGameRunning;
+            set
+            {
+                if (_isAnyGameRunning == value)
+                    return;
+
+                _isAnyGameRunning = value;
+
+                OnPropertyChanged(nameof(IsAnyGameRunning));
+                OnPropertyChanged(nameof(AllowManaging));
+                OnPropertyChanged(nameof(AllowSwitching));
             }
         }
 
@@ -196,6 +214,38 @@ namespace BedrockLauncher.ViewModels
             }
         }
 
+        /// <summary>Like AllowEditing, for what all profiles share (versions, launcher folder): no profile may be playing.</summary>
+        public bool AllowManaging
+        {
+            get
+            {
+                Depends.On(
+                    AllowPlaying,
+                    IsAnyGameRunning,
+                    Show);
+
+                return AllowPlaying &&
+                       !IsAnyGameRunning &&
+                       !Show;
+            }
+        }
+
+        /// <summary>Another profile can only play next to a running one when each game signs in on its own.</summary>
+        public bool AllowSwitching
+        {
+            get
+            {
+                Depends.On(
+                    AllowPlaying,
+                    IsAnyGameRunning,
+                    Show);
+
+                return AllowPlaying &&
+                       (!IsAnyGameRunning || RuntimeHandler.IsMultiAccountEnabled()) &&
+                       !Show;
+            }
+        }
+
         public bool AllowPlaying
         {
             get
@@ -227,6 +277,8 @@ namespace BedrockLauncher.ViewModels
                 OnPropertyChanged(nameof(Show));
                 OnPropertyChanged(nameof(AllowPlaying));
                 OnPropertyChanged(nameof(AllowEditing));
+                OnPropertyChanged(nameof(AllowManaging));
+                OnPropertyChanged(nameof(AllowSwitching));
             }
         }
 
@@ -247,6 +299,8 @@ namespace BedrockLauncher.ViewModels
                 OnPropertyChanged(nameof(ShowTextualProgress));
                 OnPropertyChanged(nameof(AllowPlaying));
                 OnPropertyChanged(nameof(AllowEditing));
+                OnPropertyChanged(nameof(AllowManaging));
+                OnPropertyChanged(nameof(AllowSwitching));
             }
         }
 
@@ -689,9 +743,11 @@ namespace BedrockLauncher.ViewModels
         }
 
         public void SetGameRunningStatus(
-            bool isRunning)
+            bool isRunning,
+            bool isAnyRunning)
         {
             IsGameRunning = isRunning;
+            IsAnyGameRunning = isAnyRunning;
         }
 
         public void SetProgressBarText(

@@ -32,8 +32,20 @@ namespace BedrockLauncher
 
 
         [STAThread]
-        public static void Main()
+        public static void Main(string[] args)
         {
+            if (args.Length > 0 && args[0] == GdkInstance.LaunchArgument)
+            {
+                Environment.ExitCode = GdkInstance.StartGame(args);
+                return;
+            }
+
+            if (args.Length > 0 && args[0] == AccountHandler.SelectArgument)
+            {
+                Environment.ExitCode = AccountHandler.ShowAccountPicker(args).GetAwaiter().GetResult();
+                return;
+            }
+
             Directory.SetCurrentDirectory(AppContext.BaseDirectory);
 
             RuntimeHandler.StartLogging();
