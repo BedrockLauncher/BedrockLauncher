@@ -19,6 +19,9 @@ namespace BedrockLauncher.Handlers
 
         /// <summary>The installation's data folder the game data folder is linked to; null when not launching an installation.</summary>
         public string InstallationDataPath { get; set; }
+
+        /// <summary>The user profile folder only this game uses, so it can run next to others; null to use the one of Windows.</summary>
+        public string UserProfilePath { get; set; }
     }
 
     /// <summary>

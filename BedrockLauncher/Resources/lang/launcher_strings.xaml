@@ -10,4 +10,14 @@
     <v:String x:Key="GeneralText_UWP">UWP</v:String>
     <v:String x:Key="GeneralText_GDK">GDK</v:String>
     <v:String x:Key="GeneralText_Restore">Restore</v:String>
+    <v:String x:Key="NewProfile_MicrosoftAccountHeader">MICROSOFT ACCOUNT</v:String>
+    <v:String x:Key="NewProfile_DefaultAccount">Default account</v:String>
+    <v:String x:Key="Dialog_AddAccount_Title">Add a Microsoft account</v:String>
+    <v:String x:Key="Dialog_AddAccount_Text">After you sign in, Windows asks whether to use this account everywhere on your device. Choose Microsoft apps only instead of Next, or the account will replace yours in Windows Settings. Do you want to continue?</v:String>
+    <v:String x:Key="AccountsSettingsPage_Subtitle">Microsoft accounts you added from the launcher. The one you sign in to Windows with is not listed.</v:String>
+    <v:String x:Key="Dialog_RemoveAccount_Title">Remove a Microsoft account</v:String>
+    <v:String x:Key="Dialog_RemoveAccount_Text">&quot;{0}&quot; will be removed from the launcher and from Windows, and the profiles that use it will have no account. Windows Settings opens for a few seconds to do it. The Microsoft account itself is not deleted. Do you want to continue?</v:String>
+    <v:String x:Key="GeneralSettingsScreen_MultiAccount">Play with several accounts at the same time</v:String>
+    <v:String x:Key="Dialog_MultiAccount_Title">Play with several accounts at the same time</v:String>
+    <v:String x:Key="Dialog_MultiAccount_Text">This changes how every Xbox game on this PC signs in, not only Minecraft, and Windows will ask for administrator permission. Other Xbox games and apps may start with the last account you played with. Microsoft does not document this setting, so an update may stop it from working. You can turn it off at any time in the launcher settings. Do you want to turn it on?</v:String>
 </ResourceDictionary>

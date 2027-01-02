@@ -6,6 +6,7 @@
       xmlns:local="clr-namespace:BedrockLauncher"
       xmlns:sys="clr-namespace:System;assembly=mscorlib"
       xmlns:com="clr-namespace:JemExtensions.WPF.Converters;assembly=JemExtensions"
+      xmlns:classes="clr-namespace:BedrockLauncher.Classes"
       xmlns:viewModels="clr-namespace:BedrockLauncher.ViewModels"
       d:DataContext="{d:DesignInstance Type=viewModels:EditProfileContainerViewModel}"
       mc:Ignorable="d" Width="596" Height="254">
@@ -62,6 +63,27 @@
  
                          Height="32"
                          Width="275" MaxLines="1" />
+                    <TextBlock Text="{DynamicResource NewProfile_MicrosoftAccountHeader}" 
+                               HorizontalAlignment="Left" 
+                               VerticalAlignment="Center" Foreground="White" 
+                               FontFamily="/BedrockLauncher;component/Resources/fonts/#Noto Sans"
+                               Height="16" Margin="0,8,0,0" FontWeight="Bold" FontSize="11" Width="auto"/>
+                    <ContentControl Style="{DynamicResource TextboxLikeFrame}" HorizontalAlignment="Left" Width="275" Height="32" Background="{DynamicResource TextBox.Static.Background}">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition></ColumnDefinition>
+                                <ColumnDefinition Width="Auto"></ColumnDefinition>
+                            </Grid.ColumnDefinitions>
+                            <ComboBox Height="32" x:Name="AccountSelect" ItemsSource="{Binding Accounts}" SelectedValue="{Binding ProfileAccountId, Mode=TwoWay}" SelectedValuePath="Id" HorizontalContentAlignment="Left" VerticalContentAlignment="Center" Style="{DynamicResource GenericComboBoxStyle}" Foreground="White" Padding="13,0,0,0" FontSize="14">
+                                <ComboBox.ItemTemplate>
+                                    <DataTemplate DataType="{x:Type classes:BLAccount}">
+                                        <TextBlock Style="{DynamicResource CommonTextblock}" Text="{Binding Gamertag}"></TextBlock>
+                                    </DataTemplate>
+                                </ComboBox.ItemTemplate>
+                            </ComboBox>
+                            <Button Grid.Column="1" Content="{DynamicResource GeneralText_Add}" x:Name="AddAccountButton" Click="AddAccountButton_Click" HorizontalAlignment="Center" Margin="5" Style="{DynamicResource TextBoxButton}"></Button>
+                        </Grid>
+                    </ContentControl>
                 </StackPanel>
             </Grid>
             <Grid Margin="0" Background="{x:Null}">

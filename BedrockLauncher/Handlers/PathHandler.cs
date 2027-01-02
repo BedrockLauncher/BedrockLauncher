@@ -25,6 +25,7 @@ namespace BedrockLauncher.Handlers
         public string InstallationsFolderName { get => "installations"; }
         public string InstallersFolder => Path.Combine(CurrentLocation, InstallationsFolderName) + Path.DirectorySeparatorChar;
         public string PackageDataFolderName { get => "packageData"; }
+        public string UserProfileFolderName { get => "userProfile"; }
         public string IconCacheFolderName { get => "icon_cache"; }
 
         #endregion

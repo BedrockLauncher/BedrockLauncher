@@ -15,6 +15,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Interop;
 using Windows.ApplicationModel;
 using Windows.Management.Deployment;
 
@@ -39,34 +40,52 @@ namespace BedrockLauncher.Handlers
         #region GDK Public Methods
 
         public async Task PlayGdkPackage(
+            BLProfile profile,
             MCVersion v,
             string installationDataPath,
             bool keepLauncherOpen,
             bool launchEditor)
         {
+            BLAccount account = MainDataModel.Default.Config.Account_Get(profile);
+            if (account != null && !RuntimeHandler.IsMultiAccountEnabled() && !await AccountHandler.EnableMultiAccount())
+                return;
+
             try
             {
                 StartTask();
 
                 GdkLaunchRequest request = CreateGdkLaunchRequest(v, launchEditor, installationDataPath);
-                var platform = new WindowsGdkPlatform(this, v);
+                var platform = new WindowsGdkPlatform(this, v, account);
                 var pipeline = new GdkLaunchPipeline(platform, LogGdk);
 
                 MainDataModel.Default.ProgressBarState.SetProgressBarText(v.DisplayName);
 
-                InstalledPackageInfo package = await pipeline.LaunchAsync(request);
+                Process process = request.UserProfilePath != null ? GdkInstance.FindRunning(request.UserProfilePath) : null;
 
-                MainDataModel.Default.ProgressBarState.SetProgressBarState(LauncherState.isLaunching);
+                if (process != null)
+                {
+                    GdkInstance.BringToFront(process);
+                    LogGdk($"Launch: the installation is already running (process {process.Id})");
+                }
+                else
+                {
+                    InstalledPackageInfo package = await pipeline.LaunchAsync(request);
 
-                Process process;
-                using (Process helper = platform.LaunchHelperProcess)
-                    process = await WaitForPackageProcess(v, package.FullName, helper, GdkProcessStartTimeout);
+                    MainDataModel.Default.ProgressBarState.SetProgressBarState(LauncherState.isLaunching);
 
-                LogGdk($"Launch: OK (process {process.Id}, package {package.FullName})");
+                    process = platform.GameProcess;
+                    if (process == null)
+                    {
+                        using (Process helper = platform.LaunchHelperProcess)
+                            process = await WaitForPackageProcess(v, package.FullName, helper, GdkProcessStartTimeout);
+                    }
+
+                    LogGdk($"Launch: OK (process {process.Id}, package {package.FullName})");
+                }
 
                 if (keepLauncherOpen)
                 {
-                    AttachGameProcess(process);
+                    AttachGameProcess(profile, process);
                     EndTask();
                 }
                 else
@@ -150,8 +169,20 @@ namespace BedrockLauncher.Handlers
                 PackageType = v.PackageType,
                 RequiredPackage = v.RequiredGdkPackage,
                 LaunchEditor = launchEditor,
-                InstallationDataPath = installationDataPath
+                InstallationDataPath = installationDataPath,
+                UserProfilePath = GetUserProfilePath(installationDataPath)
             };
+        }
+
+        /// <summary>Next to the installation's data folder; null while every game shares the user profile folder of Windows.</summary>
+        private static string GetUserProfilePath(string installationDataPath)
+        {
+            if (string.IsNullOrWhiteSpace(installationDataPath) || !RuntimeHandler.IsMultiAccountEnabled())
+                return null;
+
+            return Path.Combine(
+                Path.GetDirectoryName(installationDataPath),
+                MainDataModel.Default.FilePaths.UserProfileFolderName);
         }
 
         private static bool IsMinecraftFamilyRunning(string packageFamilyName)
@@ -170,6 +201,17 @@ namespace BedrockLauncher.Handlers
             }
 
             return false;
+        }
+
+        /// <summary>Windows closes every game of the package to replace it, so another profile could be playing on it.</summary>
+        private static void EnsureNoProfilePlaying(string packageFamilyName)
+        {
+            if (RuntimeHandler.IsMultiAccountEnabled() && IsMinecraftFamilyRunning(packageFamilyName))
+            {
+                throw new AppInstallFailedException(new InvalidOperationException(
+                    "Another profile is playing and Windows keeps one Minecraft version installed at a time. " +
+                    "Close that game to change the version."));
+            }
         }
 
         private static void LogGdk(string message)
@@ -954,14 +996,16 @@ namespace BedrockLauncher.Handlers
         {
             private readonly PackageHandler handler;
             private readonly MCVersion version;
+            private readonly BLAccount account;
 
             // The package volume of the Xbox app / Store package removed to make room for this install, if any.
             private string preferredVolumeName;
 
-            public WindowsGdkPlatform(PackageHandler handler, MCVersion version)
+            public WindowsGdkPlatform(PackageHandler handler, MCVersion version, BLAccount account = null)
             {
                 this.handler = handler;
                 this.version = version;
+                this.account = account;
             }
 
             public IReadOnlyList<InstalledPackageInfo> GetInstalledPackages(string packageFamilyName)
@@ -979,6 +1023,8 @@ namespace BedrockLauncher.Handlers
 
             public async Task InstallExactAsync(GdkLaunchRequest request)
             {
+                EnsureNoProfilePlaying(request.RequiredPackage.FamilyName);
+
                 if (!File.Exists(version.GdkPackageFilePath) &&
                     !handler.VersionDownloader.HasGdkDownloadResource(version))
                 {
@@ -1061,6 +1107,8 @@ namespace BedrockLauncher.Handlers
 
             public async Task RemovePackageAsync(InstalledPackageInfo package, bool launcherRegistration)
             {
+                EnsureNoProfilePlaying(package.FamilyName);
+
                 if (!launcherRegistration)
                 {
                     // Installed by the Xbox app / Store: its drive is where the replacement goes.
@@ -1129,11 +1177,13 @@ namespace BedrockLauncher.Handlers
             public void PrepareSaveData(GdkLaunchRequest request)
             {
                 string gameDataPath = Path.Combine(
-                    Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+                    request.UserProfilePath != null
+                        ? GdkInstance.GetRoamingPath(request.UserProfilePath)
+                        : Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
                     MinecraftPackageFamilies.GetGdkDataFolderName(request.VersionType));
 
                 // A running game has its data folder open; the launch only brings that instance to the front.
-                if (IsMinecraftFamilyRunning(request.RequiredPackage.FamilyName))
+                if (request.UserProfilePath == null && IsMinecraftFamilyRunning(request.RequiredPackage.FamilyName))
                 {
                     LogGdk($"Save data: Minecraft is already running, '{gameDataPath}' is left as is.");
                     return;
@@ -1144,6 +1194,14 @@ namespace BedrockLauncher.Handlers
 
                 try
                 {
+                    // Only the roaming folder is the instance's own; what Windows keeps in the local one is shared.
+                    if (request.UserProfilePath != null)
+                    {
+                        redirector.Redirect(
+                            GdkInstance.GetLocalPath(request.UserProfilePath),
+                            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData));
+                    }
+
                     var (state, backupPath) = redirector.Redirect(gameDataPath, request.InstallationDataPath);
 
                     LogGdk($"Save data: {gameDataPath} -> {request.InstallationDataPath} ({state})");
@@ -1159,6 +1217,12 @@ namespace BedrockLauncher.Handlers
             public async Task<bool> ActivateAsync(GdkLaunchRequest request, InstalledPackageInfo package)
             {
                 MainDataModel.Default.ProgressBarState.SetProgressBarState(LauncherState.isLaunching);
+
+                if (request.UserProfilePath != null)
+                {
+                    await StartInstanceAsync(request, package);
+                    return true;
+                }
 
                 // The key is per package version, so check it on every launch.
                 GdkRegistration.EnsureLaunchCallerId(package.FullName);
@@ -1179,6 +1243,30 @@ namespace BedrockLauncher.Handlers
                     : "Launch helper started and already exited");
                 return true;
             }
+
+            private async Task StartInstanceAsync(GdkLaunchRequest request, InstalledPackageInfo package)
+            {
+                string applicationId = GdkRegistration.GetApplicationId(package.InstallLocation);
+
+                if (account != null)
+                {
+                    MainDataModel.Default.ProgressBarState.SetProgressBarText(account.Gamertag);
+
+                    IntPtr ownerWindow = new WindowInteropHelper(Application.Current.MainWindow).Handle;
+                    if (!await AccountHandler.SelectAccount(package.FamilyName, applicationId, ownerWindow, account))
+                        throw new OperationCanceledException();
+                }
+
+                GameProcess = await GdkInstance.StartAsync(
+                    package.FamilyName,
+                    applicationId,
+                    Path.Combine(package.InstallLocation, Constants.MINECRAFT_PROCESS_NAME + ".exe"),
+                    request.UserProfilePath,
+                    request.LaunchEditor ? Constants.GetEditorUri(request.VersionType).ToString() : string.Empty);
+            }
+
+            /// <summary>The game, when it was started as an instance of its own.</summary>
+            public Process GameProcess { get; private set; }
 
             /// <summary>The GameLaunchHelper.exe Windows started, when the launch went through package activation.</summary>
             public Process LaunchHelperProcess { get; private set; }
